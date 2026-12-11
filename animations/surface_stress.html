@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surface stress animation</title>
+<meta name="claude:search" content="A slide animation of the momentum budget at the sea surface: a blue band of wind momentum enters the sea, part of it flows into the waves and comes back to the ocean when they break. Three steps show a steady sea, a growing sea where the ocean gets less than the wind gives, and a decaying sea where it gets more. A small inset shows that a young, rough sea has a larger roughness length and more drag.">
+<style>
+/*
+VOICE   quiet slide figure, one idea per click
+IDEA    a flow (Sankey) diagram of momentum drawn into a wave cross-section
+PICTURE blue bands whose widths are the fluxes, a gentle flow texture, waves that grow and break; Charnock inset
+COLOUR  white slide ground, stress blue #2a78d6, navy surface and text, white foam
+TYPE    the deck's Latin Modern Sans (../fonts)
+LAYOUT  740:540 like the slot on slide 4; bands on the left, wave field on the right, inset top right
+*/
+@font-face{font-family:LMSans;src:url(../fonts/lmsans10-regular.otf)}
+@font-face{font-family:LMSans;font-style:italic;src:url(../fonts/lmsans10-oblique.otf)}
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#fff;display:grid;place-items:center;overflow:hidden;font-family:LMSans,"Latin Modern Sans",sans-serif}
+.stage{position:relative;width:min(100vw,calc(100vh*740/540));aspect-ratio:740/540}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="cv" aria-label="Momentum budget at the sea surface. A band of wind momentum enters the sea; part goes into the waves and returns to the ocean when they break. Steady sea: the ocean gets what the wind gives. Growing sea: less. Decaying sea: more. Inset: a young rough sea has a larger roughness length and more drag."></canvas>
+</div>
+<script>
+{
+// =============================================================================================
+// Momentum budget (Janssen 2004; Breivik et al. 2015; Couvelard et al. 2020, Eq. 23):
+//   tau_ocean = tau_air - tau_in + tau_ds
+// tau_in: momentum the wind gives to the waves; tau_ds: momentum the waves give to the ocean
+// when they break (whitecapping). Band widths below are these fluxes, exaggerated: in nature
+// tau_ocean/tau_air is about 0.9-1.1 (more in young, fetch-limited seas).
+//   step 1 steady sea:         in = out          -> tau_ocean = tau_air
+//   step 2 wind rising:        in > out          -> tau_ocean < tau_air (waves store momentum)
+//   step 3 wind drops:         out > in          -> tau_ocean > tau_air (waves release it)
+// Breaking (tau_ds, whitecaps) is strongest in the young, steep sea under rising wind and weaker after
+// the wind drops (whitecap cover ~ U10^3.5); the sign of tau_ocean - tau_air comes from tau_in, which
+// changes faster than tau_ds. Hence out: 18 steady, 18 growing, 14 decaying; foam rate highest when growing.
+// Inset (Charnock 1955; Janssen 1991): same 10 m wind, log profile u(z) = u*/kappa ln(z/z0),
+// z0 = alpha u*^2/g; alpha ~ 0.011 for a mature sea, ~ 0.03 for a young one (z0 exaggerated).
+// In step 2 the young sea is rougher, so tau_air itself also grows (wider air band).
+// =============================================================================================
+const W = 740, H = 540, YS = 232;          // surface level
+const XL = 70, YTOP = 70, YSPLIT = 150, YJOIN = 382, YBOT = 506;
+const STATES = [
+  {tag:'steady sea',                 air:80, inn:18, out:18, A1:10, A2:3, foam:0.9, young:0, rel:'=  τ air'},
+  {tag:'wind rising, waves grow',    air:92, inn:34, out:18, A1:8,  A2:6, foam:1.4, young:1, rel:'<  τ air'},
+  {tag:'wind drops, waves decay',    air:48, inn:4,  out:14, A1:11, A2:1.5, foam:0.4, young:0, rel:'>  τ air'},
+];
+const cur = {air:80, inn:18, out:18, A1:10, A2:3, young:0};
+let stepIx = 0, t = 0, tagAlpha = 1, tStep = 0, paused = false;
+const DWELL = [6.5, 7.5, 7.5];          // seconds per state; the cycle repeats on its own
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// waves: a long component and a short, steep one (young sea)
+const L1 = 150, K1 = 2*Math.PI/L1, C1 = 34, L2 = 62, K2 = 2*Math.PI/L2, C2 = 22;
+const eta = x => cur.A1*Math.cos(K1*(x - C1*t)) + cur.A2*Math.cos(K2*(x - C2*t) + 1.3);
+let foams = [], nextFoam = 0;
+
+// ---------------------------------------------------------------- drawing helpers
+const cv = document.getElementById('cv'), cx = cv.getContext('2d');
+const BLUE = '#2a78d6', NAVY = '#101d56', MUTE = '#8c8c8c';
+const F = (s, st = '') => `${st} ${s}px LMSans, "Latin Modern Sans", sans-serif`;
+let S = 1, dpr = 1;
+
+function band(pathFn, w, fade){
+  // fade: [x0, a0, x1, a1] linear alpha ramp along x, or null
+  if (w < 0.5) return;
+  pathFn();
+  cx.lineWidth = w; cx.lineCap = 'butt';
+  if (fade){
+    const g = cx.createLinearGradient(fade[0], 0, fade[2], 0);
+    g.addColorStop(0, `rgba(42,120,214,${fade[1]})`); g.addColorStop(1, `rgba(42,120,214,${fade[3]})`);
+    cx.strokeStyle = g;
+  } else cx.strokeStyle = BLUE;
+  cx.stroke();
+  // flow texture: light dashes moving along the band
+  pathFn();
+  cx.save(); cx.setLineDash([2.5, 15]); cx.lineDashOffset = -t*26; cx.lineWidth = Math.max(1, w*0.55);
+  cx.strokeStyle = 'rgba(255,255,255,.33)'; cx.stroke(); cx.restore();
+}
+
+function geometry(){
+  const a = cur.air, i = cur.inn, o = cur.out, wo = a - i;          // ocean width above the join
+  return {
+    air:  () => { cx.beginPath(); cx.moveTo(XL + a/2, YTOP); cx.lineTo(XL + a/2, YSPLIT + 1); },
+    ocn:  () => { cx.beginPath(); cx.moveTo(XL + wo/2, YSPLIT); cx.lineTo(XL + wo/2, YJOIN + 1); },
+    low:  () => { cx.beginPath(); cx.moveTo(XL + (wo + o)/2, YJOIN); cx.lineTo(XL + (wo + o)/2, YBOT); },
+    toWaves: () => { const xb = XL + a - i/2; cx.beginPath(); cx.moveTo(xb, YSPLIT);
+      cx.bezierCurveTo(xb, YSPLIT + 55, 250, YS - 34, 395, YS - 4); },
+    back: () => { const xj = XL + wo + o/2; cx.beginPath(); cx.moveTo(585, YS + 12);
+      cx.bezierCurveTo(430, YS + 26, xj, YJOIN - 110, xj, YJOIN); },
+    wo, wl: wo + o,
+  };
+}
+
+function drawWaves(){
+  // water
+  cx.beginPath(); cx.moveTo(0, YS - eta(0));
+  for (let x = 0; x <= W; x += 3) cx.lineTo(x, YS - eta(x));
+  cx.lineTo(W, H); cx.lineTo(0, H); cx.closePath();
+  const g = cx.createLinearGradient(0, YS - 20, 0, H); g.addColorStop(0, '#e9f1fb'); g.addColorStop(1, '#f7fafe');
+  cx.fillStyle = g; cx.fill();
+}
+function drawSurface(){
+  cx.beginPath(); cx.moveTo(0, YS - eta(0));
+  for (let x = 0; x <= W; x += 3) cx.lineTo(x, YS - eta(x));
+  cx.strokeStyle = NAVY; cx.lineWidth = 2.4; cx.stroke();
+  // whitecaps on breaking crests
+  for (const f of foams){
+    const age = t - f.born, al = Math.max(0, 1 - age/f.life);
+    if (al <= 0) continue;
+    const x = f.x0 + C1*age, y = YS - eta(x);
+    cx.save(); cx.globalAlpha = al; cx.fillStyle = '#fff'; cx.strokeStyle = '#9aa3b8'; cx.lineWidth = .9;
+    for (const [dx, dy, r] of f.blobs){ cx.beginPath(); cx.arc(x + dx, y + dy, r, 0, 2*Math.PI); cx.fill(); cx.stroke(); }
+    cx.restore();
+  }
+}
+function spawnFoam(){
+  // put a whitecap on a crest of the long component in the open wave field (x > 300)
+  const n = Math.floor((300 + Math.random()*400)/L1);
+  const x = n*L1 + (C1*t % L1);
+  if (x < 300 || x > 720) return;
+  const blobs = Array.from({length:5}, () => [Math.random()*14 - 4, Math.random()*6 - 1, 1.6 + Math.random()*2.2]);
+  foams.push({x0:x, born:t, life:1.4 + Math.random()*0.8, blobs});
+}
+
+function drawInset(){
+  const x0 = 474, y0 = 8, w = 254, h = 200, ys = y0 + 128;
+  cx.save();
+  cx.fillStyle = 'rgba(255,255,255,.96)'; cx.strokeStyle = '#d6dae2'; cx.lineWidth = 1.2;
+  cx.beginPath(); cx.roundRect(x0, y0, w, h, 8); cx.fill(); cx.stroke();
+  cx.fillStyle = NAVY; cx.font = F(19); cx.textBaseline = 'alphabetic';
+  cx.fillText('drag depends on the sea', x0 + 12, y0 + 26);
+  // mini sea: rough when young
+  const yg = cur.young, amp = 1.5 + 3.5*yg, lam = 34 - 18*yg;
+  cx.beginPath(); cx.moveTo(x0 + 10, ys);
+  for (let x = x0 + 10; x <= x0 + w - 10; x += 2) cx.lineTo(x, ys - amp*Math.cos(2*Math.PI*(x - 30*t*!reduce)/lam));
+  cx.lineTo(x0 + w - 10, ys + 16); cx.lineTo(x0 + 10, ys + 16); cx.closePath();
+  cx.fillStyle = '#e9f1fb'; cx.fill();
+  cx.beginPath(); cx.moveTo(x0 + 10, ys);
+  for (let x = x0 + 10; x <= x0 + w - 10; x += 2) cx.lineTo(x, ys - amp*Math.cos(2*Math.PI*(x - 30*t*!reduce)/lam));
+  cx.strokeStyle = NAVY; cx.lineWidth = 1.6; cx.stroke();
+  // log wind profile, same wind at the top, z0 from the sea state (exaggerated)
+  const z0 = 1.4 + 6*yg, ztop = 88, umax = 160, xa = x0 + 22;
+  const u = z => umax*Math.log(z/z0)/Math.log(ztop/z0);
+  cx.strokeStyle = BLUE; cx.fillStyle = BLUE; cx.lineWidth = 1.8;
+  for (const z of [9, 22, 44, 78]){
+    const y = ys - z, L = u(z);
+    cx.beginPath(); cx.moveTo(xa, y); cx.lineTo(xa + L - 6, y); cx.stroke();
+    cx.beginPath(); cx.moveTo(xa + L, y); cx.lineTo(xa + L - 8, y - 4); cx.lineTo(xa + L - 8, y + 4); cx.closePath(); cx.fill();
+  }
+  cx.beginPath();
+  for (let z = z0*1.05; z <= ztop; z += 0.5){ const X = xa + u(z), Y = ys - z; z === z0*1.05 ? cx.moveTo(X, Y) : cx.lineTo(X, Y); }
+  cx.globalAlpha = .55; cx.stroke(); cx.globalAlpha = 1;
+  cx.save(); cx.setLineDash([3, 3]); cx.strokeStyle = MUTE; cx.lineWidth = 1;
+  cx.beginPath(); cx.moveTo(xa - 10, ys - z0); cx.lineTo(xa + 196, ys - z0); cx.stroke(); cx.restore();
+  cx.fillStyle = MUTE; cx.font = F(14, 'italic'); cx.textBaseline = 'middle'; cx.fillText('z₀', xa + 202, ys - z0 - 9);
+  cx.textBaseline = 'alphabetic'; cx.fillStyle = BLUE; cx.font = F(17);
+  cx.fillText(yg > .5 ? 'young sea: α ≈ 0.03' : 'mature sea: α ≈ 0.011', x0 + 12, ys + 40);
+  cx.fillStyle = MUTE; cx.font = F(16, 'italic');
+  cx.fillText('z₀ = α u*² / g', x0 + 12, ys + 62);
+  cx.restore();
+}
+
+function draw(){
+  cx.setTransform(dpr*S, 0, 0, dpr*S, 0, 0);
+  cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H);
+  drawWaves();
+  const g = geometry();
+  band(g.back, cur.out, [585, 0, 470, 1]);
+  band(g.toWaves, cur.inn, [300, 1, 395, 0]);
+  band(g.air, cur.air); band(g.ocn, g.wo); band(g.low, g.wl);
+  // arrow head below the ocean band
+  const xc = XL + g.wl/2;
+  cx.beginPath(); cx.moveTo(xc - g.wl/2 - 9, YBOT); cx.lineTo(xc + g.wl/2 + 9, YBOT); cx.lineTo(xc, YBOT + 22); cx.closePath();
+  cx.fillStyle = BLUE; cx.fill();
+  drawSurface();
+
+  // labels
+  cx.textBaseline = 'alphabetic'; cx.fillStyle = NAVY;
+  cx.font = F(25, 'italic'); cx.fillText('τ', XL + cur.air + 14, YTOP + 30);
+  cx.font = F(20); cx.fillText('air', XL + cur.air + 28, YTOP + 30);
+  cx.font = F(25, 'italic'); cx.fillText('τ', XL + g.wl + 14, YBOT - 34);
+  cx.font = F(20); cx.fillText('ocean', XL + g.wl + 28, YBOT - 34);
+  cx.globalAlpha = tagAlpha; cx.font = F(20); cx.fillStyle = BLUE;
+  cx.fillText(STATES[stepIx].rel.replace('τ air', ''), XL + g.wl + 14, YBOT - 8);
+  let xr = XL + g.wl + 14 + cx.measureText(STATES[stepIx].rel.replace('τ air', '')).width;
+  cx.font = F(20, 'italic'); cx.fillText('τ', xr, YBOT - 8); xr += cx.measureText('τ').width;
+  cx.font = F(16); cx.fillText(' air', xr, YBOT - 8);
+  cx.globalAlpha = 1;
+  cx.fillStyle = MUTE; cx.font = F(18);
+  cx.fillText('into the waves', 232, YS - 64);
+  cx.fillText('breaking waves give it back', 300, YS + 92);
+  // state tag
+  cx.globalAlpha = tagAlpha; cx.fillStyle = NAVY; cx.font = F(23);
+  cx.fillText(STATES[stepIx].tag, 16, 34); cx.globalAlpha = 1;
+  cx.textAlign = 'right'; cx.fillStyle = MUTE; cx.font = F(15);
+  cx.fillText('fluxes exaggerated', W - 12, H - 10); cx.textAlign = 'left';
+  drawInset();
+}
+
+function resize(){
+  dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr);
+  S = r.width/W; draw();
+}
+
+// ---------------------------------------------------------------- control
+function setStep(k){
+  k = Math.max(0, Math.min(STATES.length - 1, k));
+  if (k !== stepIx) tagAlpha = 0;
+  stepIx = k;
+  if (reduce){ Object.assign(cur, STATES[1]); stepIx = 1; tagAlpha = 1; }   // one still picture: the growing sea
+  draw();
+}
+// Runs on its own (no deck build steps): steady -> growing -> decaying -> steady ...
+// A click or P pauses, R restarts from the steady sea.
+function handleKey(k){
+  if (k === 'p' || k === 'P') paused = !paused;
+  else if (k === 'r' || k === 'R'){ tStep = 0; setStep(0); }
+}
+cv.addEventListener('click', () => { paused = !paused; });
+addEventListener('keydown', e => handleKey(e.key));
+addEventListener('message', e => {
+  const d = e.data;
+  if (d && d.deck === 'key') handleKey(d.key);
+});
+
+let last = null;
+function frame(ts){
+  if (last === null) last = ts;
+  const dt = Math.min(0.05, (ts - last)/1000); last = ts;
+  if (!reduce && !paused){
+    t += dt; tStep += dt;
+    if (tStep > DWELL[stepIx]){ tStep = 0; setStep((stepIx + 1) % STATES.length); }
+    const tg = STATES[stepIx], r = 1 - Math.exp(-dt*1.6);
+    for (const key of ['air', 'inn', 'out', 'A1', 'A2', 'young']) cur[key] += (tg[key] - cur[key])*r;
+    tagAlpha = Math.min(1, tagAlpha + dt*2);
+    if (t > nextFoam){ spawnFoam(); nextFoam = t - Math.log(Math.random())/tg.foam; }
+    foams = foams.filter(f => t - f.born < f.life);
+    draw();
+  }
+  requestAnimationFrame(frame);
+}
+// #s2: show step 2 settled (for checking frames)
+const jump = /^#s(\d)$/.exec(location.hash);
+if (jump){ stepIx = +jump[1] - 1; Object.assign(cur, STATES[stepIx]); paused = true; }
+if (reduce) setStep(1);
+const ro = new ResizeObserver(resize); ro.observe(cv);
+resize();
+if (document.fonts) document.fonts.ready.then(draw);
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

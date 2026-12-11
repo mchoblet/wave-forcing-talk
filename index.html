@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wave forcing for a Black Sea ocean model</title>
+<style>
+@font-face{font-family:LMSans;src:url(fonts/lmsans10-regular.otf)}
+@font-face{font-family:LMSans;font-weight:bold;src:url(fonts/lmsans10-bold.otf)}
+@font-face{font-family:LMSans;font-style:italic;src:url(fonts/lmsans10-oblique.otf)}
+@font-face{font-family:LMSans;font-weight:bold;font-style:italic;src:url(fonts/lmsans10-boldoblique.otf)}
+@font-face{font-family:LMMath;src:url(fonts/latinmodern-math.otf)}
+
+:root{
+  color-scheme:light;            /* animations follow the deck: always light, also on a dark OS */
+  --navy:#101d56; --hl:#8e44ad;
+  --stress:#2a78d6; --stokes:#eb6834; --turb:#1baf7a; --yel:#eda100; --cold:#1f4e9c;
+  --grey60:#666; --grey45:#8c8c8c; --grey30:#b3b3b3;
+  /* LaTeX sizes for an 11 pt deck, in mm (1 pt = 0.3515 mm) */
+  --normal:3.87rem; --small:3.51rem; --footnote:3.16rem; --script:2.81rem; --large:4.22rem; --Large:5.06rem;
+  font-size:min(calc(100vw / 160), calc(100vh / 90));
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000}
+body{display:grid;place-items:center;overflow:hidden;font-family:LMSans,"Latin Modern Sans",sans-serif;color:#000}
+math{font-family:LMMath,"Latin Modern Math",math}
+math mtext{font-family:LMSans,sans-serif}
+
+/* ---------------------------------------------------------------- page */
+#deck{position:relative;width:160rem;height:90rem;background:#fff;overflow:hidden}
+.slide{position:absolute;inset:0;display:none;font-size:var(--normal);line-height:1.24}
+.slide.active{display:block}
+.ft{height:10.4rem;background:#f2f2f2;color:var(--navy);font-weight:bold;font-size:var(--large);
+  display:flex;align-items:center;padding-left:3.5rem}
+.bd{position:absolute;left:10rem;right:10rem;top:10.4rem;bottom:6.4rem;
+  display:flex;flex-direction:column;justify-content:center}
+.foot{position:absolute;left:0;right:0;bottom:0;height:5.8rem;padding:0 3.4rem;
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;font-size:var(--footnote)}
+.foot .name{color:var(--grey45);font-size:2.1rem;white-space:nowrap}
+.foot .rm{display:flex;gap:3.5rem;justify-content:center}
+.foot .num{text-align:right}
+.rm > span{color:var(--grey30);display:inline-flex;align-items:center;gap:1rem}
+.rm > span.on{color:var(--hl);font-weight:bold}
+/* roadmap number: a filled circle with a small bold digit, centred (\qn in preamble.tex) */
+.qn{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:3.9rem;height:3.9rem;border-radius:50%;background:var(--grey30);
+  color:#fff;font-weight:bold;font-size:2.5rem;line-height:1;font-variant-numeric:tabular-nums}
+.on .qn{background:var(--hl)}
+/* \underbrace{..}_{label}: term, brace, label stacked (Chrome does not stretch U+23DF) */
+.ub{display:inline-flex;flex-direction:column;align-items:stretch;vertical-align:top}
+.ub svg{width:100%;height:1.4rem;display:block}
+.ub span{text-align:center;font-size:var(--script)}
+.eq{display:flex;align-items:baseline;gap:.6rem;margin:1.6rem 0 1.6rem 2rem}
+.eq > math{padding-top:0}
+
+/* ---------------------------------------------------------------- text helpers (preamble.tex) */
+.small{font-size:var(--small);line-height:1.2}
+.footnote{font-size:var(--footnote);line-height:1.22}
+.src{font-size:var(--footnote);color:var(--grey60);line-height:1.22}
+.srcbot{position:absolute;left:10rem;bottom:5.6rem}
+.draft{color:var(--grey45)}
+.navy{color:var(--navy)}
+.c-stress{color:var(--stress)} .c-stokes{color:var(--stokes)} .c-turb{color:var(--turb)} .c-cold{color:var(--cold)}
+.mech{margin-bottom:2.6rem}
+.mech b{display:block;margin-bottom:.5rem}
+.mech div{font-size:var(--small);line-height:1.2}
+.cols{display:flex;justify-content:space-evenly;align-items:center}
+.cols.top{align-items:flex-start}
+.cbox{border:.32rem solid var(--hl);border-radius:.7rem;padding:1.4rem 1.4rem 1.1rem;text-align:left}
+p{margin:0}
+
+/* ---------------------------------------------------------------- figures and animation slots */
+.fig{display:block;margin:0 auto}
+.ph{position:relative;border:.3rem dashed var(--grey30);border-radius:1rem;background:#f5f5f5;
+  display:grid;place-items:center;margin:0 auto}
+.ph .id{position:absolute;left:1.5rem;top:1.2rem;color:var(--hl);font-weight:bold;font-size:var(--script)}
+.ph .sz{position:absolute;right:1.5rem;top:1.2rem;color:var(--grey45);font-size:var(--script)}
+.ph .what{width:calc(100% - 8rem);text-align:center;color:var(--grey60);font-size:var(--script)}
+.badsize{outline:.42rem solid red;position:relative}
+.badsize-label{position:absolute;left:0;top:0;background:#fff;color:red;font-weight:bold;font-size:var(--script)}
+.anim{position:relative;width:74rem;height:54rem;margin:0 auto}
+.anim > .ph{position:absolute;inset:0}
+.anim iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+
+/* ---------------------------------------------------------------- slide 1 table (booktabs) */
+table.bt{border-collapse:collapse;font-size:var(--footnote);line-height:1.22}
+table.bt td,table.bt th{text-align:left;vertical-align:top;padding:.6rem 2.1rem;font-weight:normal}
+table.bt td:first-child,table.bt th:first-child{padding-left:0}
+table.bt td:last-child,table.bt th:last-child{padding-right:0}
+table.bt th{color:var(--navy);font-weight:bold;padding-top:1.3rem;padding-bottom:1rem}
+table.bt thead tr{border-top:.28rem solid #000;border-bottom:.18rem solid #000}
+table.bt tbody tr:last-child{border-bottom:.28rem solid #000}
+table.bt tbody tr:first-child td{padding-top:1.3rem}
+table.bt tbody tr:last-child td{padding-bottom:1.3rem}
+.hm{color:var(--navy);font-size:var(--script)}
+
+/* ---------------------------------------------------------------- slide 2 cards */
+.cards{display:flex;justify-content:center;gap:4.8rem}
+.card{width:41.2rem;min-height:36rem;border:.35rem solid;border-radius:1rem;padding:2.1rem}
+.card b{display:block;font-size:var(--large);margin-bottom:2rem}
+
+/* ---------------------------------------------------------------- slide 6 diagram */
+.box{border:.32rem solid var(--navy);border-radius:1rem;padding:2.1rem;min-width:32rem;text-align:center;
+  color:var(--navy);font-weight:bold}
+.box div{font-weight:normal;font-size:var(--small)}
+
+/* ---------------------------------------------------------------- title page */
+.title{position:absolute;left:10rem;right:10rem;top:12rem}
+.title h1{margin:0;color:var(--navy);font-size:var(--Large);font-weight:bold;line-height:1.2}
+.title hr{border:0;border-top:.14rem solid var(--navy);margin:3.5rem 0 4.5rem}
+
+/* ---------------------------------------------------------------- black screen, presenter */
+#black{position:fixed;inset:0;background:#000;display:none;z-index:9}
+body.blackout #black{display:block}
+.notes{display:none}
+body.presenter #deck{display:none}
+#pv{display:none}
+body.presenter{background:#1b1f2a;color:#e8ebf2;display:block;overflow:auto}
+body.presenter #pv{display:grid;grid-template-columns:3fr 2fr;grid-template-rows:auto auto 1fr;gap:14px;
+  padding:14px;height:100vh;font-family:system-ui,sans-serif}
+#pv .bar{grid-column:1/3;display:flex;gap:28px;align-items:baseline;font-size:22px}
+#pv .bar .big{font-size:34px;font-variant-numeric:tabular-nums}
+#pv .muted{color:#9aa3b8;font-size:15px}
+#pv iframe{width:100%;aspect-ratio:16/9;border:0;background:#000}
+#pv .nt{grid-column:1/3;font-size:21px;line-height:1.45;overflow:auto;background:#252a37;padding:10px 18px;border-radius:6px}
+#pv .nt li{margin:.25em 0}
+</style>
+</head>
+<body>
+<div id="deck">
+<section class="slide" data-plain>
+  <div class="title">
+    <h1>Wave forcing for a Black Sea ocean model</h1>
+    <hr>
+    <div class="small">Mathurin Choblet<div style="font-size:var(--script);margin-top:1.4rem">with Marcel Ricker, Pham Thanh Nam and Joanna Staneva</div></div>
+    <div style="font-size:var(--script);margin-top:4.5rem">Helmholtz-Zentrum Hereon, Geesthacht</div>
+    <div class="small" style="margin-top:2.5rem">PhD committee meeting, 11 December 2026</div>
+  </div>
+  <img src="figures/web/hereon.svg" alt="Hereon" style="position:absolute;left:9rem;bottom:6rem;height:10rem">
+  <img src="figures/logos/uliege.png" alt="ULiège" style="position:absolute;left:46rem;bottom:5rem;height:9rem">
+</section>
+<section class="slide" data-rm="1">
+  <div class="ft">Coupled wave–ocean studies show which wave processes matter</div>
+  <div class="bd">
+    <table class="bt">
+      <colgroup><col style="width:37.2rem"><col style="width:30.2rem"><col style="width:40.2rem"><col style="width:35.1rem"></colgroup>
+      <thead><tr><th>Study</th><th>Region</th><th>Processes</th><th>Main result</th></tr></thead>
+      <tbody>
+        <tr><td>Breivik et al. 2015</td><td>global</td><td>stress, Stokes drift, breaking</td><td>breaking waves change SST most</td></tr>
+        <tr><td>Wu et al. 2019 <span class="hm">•</span></td><td>North Sea, Baltic</td><td>stress, drag, Stokes drift, breaking</td><td>upwelling frequency changes by &gt;&#8239;10&#8239;%</td></tr>
+        <tr><td>Staneva et al. 2021 <span class="hm">•</span></td><td>North Sea</td><td>stress, Stokes drift, breaking</td><td>particle drift</td></tr>
+        <tr><td>Bonaduce et al. 2024 <span class="hm">•</span></td><td>NE Atlantic to Baltic</td><td>stress, Stokes drift, mixing</td><td>mixed layer and sea level</td></tr>
+        <tr><td>Causio et al. 2021</td><td>Black Sea</td><td>stress, Stokes drift, breaking</td><td>stress change has the largest effect</td></tr>
+      </tbody>
+    </table>
+    <p class="small" style="margin-top:3rem">All use NEMO. The Hereon wave model WAM provides every wave field these processes need.</p>
+  </div>
+  <div class="srcbot src"><span class="hm">•</span> Hereon co-authors</div>
+</section>
+<section class="slide" data-rm="1">
+  <div class="ft">Waves act on the ocean through stress, Stokes drift and turbulence</div>
+  <div class="bd">
+    <div class="cards">
+      <div class="card" style="border-color:var(--stress)"><b class="c-stress">Surface stress</b>how much wind momentum reaches the ocean</div>
+      <div class="card" style="border-color:var(--stokes)"><b class="c-stokes">Stokes drift</b>the net forward motion of water under waves</div>
+      <div class="card" style="border-color:var(--turb)"><b class="c-turb">Turbulence</b>mixing of the surface layer by breaking waves and Langmuir cells</div>
+    </div>
+  </div>
+</section>
+<section class="slide" data-rm="1">
+  <div class="ft">Surface stress: waves change the stress that reaches the ocean</div>
+  <div class="bd">
+    <div class="cols">
+      <div style="width:61.6rem">
+        <div class="mech"><b class="c-stress">Momentum held by the waves</b><div>Growing waves take momentum from the wind, breaking waves give it to the ocean.
+          <div style="margin-top:1rem"><math><msub><mi>τ</mi><mtext>ocean</mtext></msub><mo>=</mo><msub><mi>τ</mi><mtext>air</mtext></msub><mo>−</mo><msub><mi>τ</mi><mtext>to waves</mtext></msub><mo>+</mo><msub><mi>τ</mi><mtext>from breaking</mtext></msub></math></div></div></div>
+        <div class="mech"><b class="c-stress">Drag that depends on the sea state</b><div>Young, steep waves make the surface rougher.
+          The Charnock parameter <math><mi>α</mi></math> from the wave model sets the roughness
+          <math><msub><mi>z</mi><mn>0</mn></msub><mo>=</mo><mi>α</mi><mspace width="0.17em"/><msubsup><mi>u</mi><mo>∗</mo><mn>2</mn></msubsup><mo>/</mo><mi>g</mi></math>.</div></div>
+      </div>
+      <div style="width:75.6rem">
+        <div class="anim" data-id="anim-stress" data-src="animations/surface_stress.html" data-what="Animation (runs on its own):<br>momentum flow wind → waves → ocean, steady / growing / decaying sea; Charnock inset"></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="slide" data-rm="1">
+  <div class="ft">Stokes drift: waves move water and tracers in their direction of travel</div>
+  <div class="bd">
+    <div class="cols">
+      <div style="width:61.6rem">
+        <p class="small" style="margin-bottom:2rem">Orbits under a wave do not quite close: the water drifts forward.</p>
+        <div class="mech"><b class="c-stokes">Tracer advection</b><div>Temperature, salt and nutrients move with it.</div></div>
+        <div class="mech"><b class="c-stokes">Stokes–Coriolis force</b><div>Earth's rotation acts on the drift and turns the currents.</div></div>
+        <div class="mech"><b class="c-stokes">Sea surface height</b><div>Where the drift converges, the sea level rises.</div></div>
+      </div>
+      <div style="width:75.6rem">
+        <div class="anim" data-id="anim-stokes" data-src="animations/stokes_drift.html" data-what="Animation (runs on its own):<br>particle orbits under a deep-water wave, the column bends into the drift profile"></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="slide" data-rm="1">
+  <div class="ft">Turbulence: breaking waves and Langmuir cells mix the surface layer</div>
+  <div class="bd">
+    <div class="cols">
+      <div style="width:61.6rem">
+        <div class="mech"><b class="c-turb">Wave breaking</b><div>A source of turbulent energy at the surface. Now a fixed multiple of the wind stress. With waves: the energy flux from WAM.</div></div>
+        <div class="mech"><b class="c-turb">Langmuir turbulence</b><div>Now estimated from the wind. It should depend on the Stokes drift.</div></div>
+        <div class="mech"><b class="c-turb">Surface roughness</b><div>The mixing length at the surface scales with the wave height.</div></div>
+      </div>
+      <div style="width:75.6rem">
+        <div class="anim" data-id="anim-turb" data-src="animations/langmuir.html" data-what="Animation (runs on its own):<br>Langmuir cells across the wind, foam lines, mixed layer deepens; Stokes drift inset"></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="slide" data-rm="2">
+  <div class="ft">I am preparing a patched NEMO 4.2.3 for wave forcing</div>
+  <div class="bd">
+    <div style="display:flex;justify-content:center;align-items:center">
+      <div class="box">NEMO 4.2.3<div>patched</div></div>
+      <div style="width:42rem;position:relative;height:10rem">
+        <div class="small" style="position:absolute;left:0;right:0;bottom:5.8rem;text-align:center"><u style="text-underline-offset:.3em;text-decoration-thickness:.07em;text-decoration-skip-ink:none">forcing</u> / OASIS coupling</div>
+        <svg viewBox="0 0 420 20" style="position:absolute;left:0;top:6.4rem;width:42rem;height:2rem" aria-hidden="true">
+          <line x1="20" y1="10" x2="400" y2="10" stroke="#101d56" stroke-width="4.2"/>
+          <path d="M0,10 Q8,10 25,2 L18,10 L25,18 Q8,10 0,10Z" fill="#101d56"/>
+          <path d="M420,10 Q412,10 395,2 L402,10 L395,18 Q412,10 420,10Z" fill="#101d56"/>
+        </svg>
+      </div>
+      <div class="box">WAM<div>Hereon wave model</div></div>
+    </div>
+    <div class="cols top" style="margin-top:7rem">
+      <div class="mech" style="width:43.4rem"><b class="navy">Bug fixes</b><div>Bugs in the wave code, e.g. the stress correction adds up between forcing updates.</div></div>
+      <div class="mech" style="width:43.4rem"><b class="navy">Forced mode</b><div>Some options work only when coupled. They only need to read their fields from files.</div></div>
+      <div class="mech" style="width:43.4rem"><b class="navy">NEMO repository</b><div>The fixes go back to the NEMO consortium.</div></div>
+    </div>
+  </div>
+</section>
+<section class="slide" data-rm="3">
+  <div class="ft">Research topic 1: coastal upwelling</div>
+  <div class="bd">
+    <p class="navy" style="font-size:var(--large);margin-bottom:4rem">Waves change the wind stress, and with it coastal upwelling</p>
+    <div class="cols">
+      <div style="width:81.2rem;text-align:center">
+        <svg viewBox="-0.1 -1.25 7.8 4.6" style="width:78rem;height:46rem" font-family="LMSans" font-size="0.351" aria-label="Cross-section: wind along the coast, Ekman transport offshore, cold nutrient-rich water rising at the coast">
+          <defs>
+            <marker id="ahS" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="0.25" markerHeight="0.22" orient="auto"><path d="M0,0 Q5,5 0,10 L10,5Z" fill="#2a78d6"/></marker>
+            <marker id="ahC" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="0.25" markerHeight="0.22" orient="auto"><path d="M0,0 Q5,5 0,10 L10,5Z" fill="#1f4e9c"/></marker>
+          </defs>
+          <path id="water" fill="#e5effa"/>
+          <path d="M7,0.05 C5.6,0.4 3,1.7 0,2.2 L0,3.2 L7,3.2Z" fill="#b1c1dc"/>
+          <path d="M7,-0.4 L7.6,-0.4 L7.6,3.2 L5.6,3.2Z" fill="#bfbfbf"/>
+          <path d="M0,2.2 C3,1.7 5.6,0.4 6.9,0.1" fill="none" stroke="#1f4e9c" stroke-width="0.028" stroke-dasharray="0.105 0.105"/>
+          <path id="surf" fill="none" stroke="#2a78d6" stroke-width="0.032"/>
+          <circle cx="3.5" cy="-0.95" r="0.22" fill="none" stroke="#000" stroke-width="0.032"/>
+          <circle cx="3.5" cy="-0.95" r="0.06"/>
+          <text x="3.9" y="-0.83">wind along the coast</text>
+          <line x1="6.2" y1="0.35" x2="3.63" y2="0.35" stroke="#2a78d6" stroke-width="0.049" marker-end="url(#ahS)"/>
+          <text x="4.6" y="0.74" text-anchor="middle" fill="#2a78d6">Ekman transport</text>
+          <path d="M5.1,2.6 C5.9,1.9 5.9,1.9 6.39,0.78" fill="none" stroke="#1f4e9c" stroke-width="0.049" marker-end="url(#ahC)"/>
+          <text x="2.2" y="2.87" text-anchor="middle" fill="#1f4e9c">cold, nutrient-rich water</text>
+        </svg>
+      </div>
+      <div style="width:56rem">
+        <div class="cbox small">With all wave effects, the upwelling frequency along the Swedish coast changes by more than 10&#8239;%.
+          <div class="src" style="margin-top:1rem">Wu et al. (2019), NEMO + WAM</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="slide" data-rm="3" data-steps="3">
+  <div class="ft">Upwelling forcing: each part of the coast needs a different wind</div>
+  <div class="bd" style="align-items:center">
+    <div data-only="1" class="figslot" data-id="py1_favourable_wind" data-w="14.0" data-h="5.6" data-what="favourable wind direction per coastal point"></div>
+    <div data-only="2" class="figslot" data-id="py2_frequency" data-w="14.0" data-h="5.6" data-what="ERA5 2014–2024: share of days with favourable wind (±20°), per coastal point (Levante)"></div>
+    <div data-only="3" class="figslot" data-id="py3_month" data-w="14.0" data-h="5.6" data-what="most frequent month of favourable wind (mode), grey where no month stands out (Levante)"></div>
+    <div class="small" style="margin-top:1rem;text-align:center;min-height:8.4rem">
+      <span data-only="1">Each wind direction is favourable on a quarter to 40&#8239;% of the coast. Boxes: regions with published upwelling studies.</span>
+      <span data-only="2" class="draft">How often the wind blows from the favourable direction, ERA5 2014–2024.</span>
+      <span data-only="3" class="draft">The month in which it blows most often.</span>
+    </div>
+  </div>
+</section>
+<section class="slide" data-rm="3">
+  <div class="ft">Measuring the actual response: transport, nitrate and cold water</div>
+  <div class="bd">
+    <div class="cols">
+      <div style="width:70rem;text-align:center">
+        <img src="figures/jacox2018_fig1.jpg" alt="Jacox et al. 2018, Fig. 1" style="width:69rem;display:block;margin:0 auto .5rem">
+        <div class="src">Jacox et al. (2018) introduced CUTI and BEUTI<br>(450 citations). Their Fig.&nbsp;1, California.</div>
+      </div>
+      <div class="small" style="width:67.2rem">
+        <b class="c-stress">CUTI</b> (“cutie”): water upwelled at the coast
+        <div class="eq"><math><mi>CUTI</mi><mo>=</mo></math><span class="ub"><math><mfrac><msub><mi>τ</mi><mo>∥</mo></msub><mrow><msub><mi>ρ</mi><mn>0</mn></msub><mi>f</mi></mrow></mfrac></math><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M1,1 Q1,5 8,5 L42,5 Q50,5 50,9.5 Q50,5 58,5 L92,5 Q99,5 99,1" fill="none" stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke"/></svg><span>Ekman</span></span><math><mo>−</mo></math><span class="ub"><math><mfrac><mrow><mi>g</mi><mspace width="0.17em"/><mi>MLD</mi></mrow><mi>f</mi></mfrac><mfrac><mrow><mo>∂</mo><mi>η</mi></mrow><mrow><mo>∂</mo><mi>y</mi></mrow></mfrac></math><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><path d="M1,1 Q1,5 8,5 L42,5 Q50,5 50,9.5 Q50,5 58,5 L92,5 Q99,5 99,1" fill="none" stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke"/></svg><span>geostrophic</span></span><math style="margin-left:1.5rem"><mo stretchy="false">[</mo><msup><mi mathvariant="normal">m</mi><mn>2</mn></msup><mspace width="0.17em"/><msup><mi mathvariant="normal">s</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup><mo stretchy="false">]</mo></math></div>
+        <b class="c-turb">BEUTI</b> (“beauty”): nitrate upwelled
+        <math display="block" style="margin:1.6rem 0"><mi>BEUTI</mi><mo>=</mo><mi>CUTI</mi><mo>×</mo><msub><mi mathvariant="normal">NO</mi><mn>3</mn></msub><mo stretchy="false">(</mo><mi>z</mi><mo>=</mo><mo>−</mo><mi>MLD</mi><mo stretchy="false">)</mo></math>
+        <b class="c-cold">SST</b>: cold water at the coast
+        <math display="block" style="margin:1.6rem 0"><mi mathvariant="normal">Δ</mi><mi>SST</mi><mo>=</mo><msub><mi>SST</mi><mtext>offshore</mtext></msub><mo>−</mo><msub><mi>SST</mi><mtext>coast</mtext></msub></math>
+        <div class="footnote" style="color:var(--grey60)"><math><msub><mi>τ</mi><mo>∥</mo></msub></math> alongshore wind stress, <math><mi>η</mi></math> sea level, <math><mi>y</mi></math> along the coast, MLD mixed-layer depth</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</div>
+<div id="black"></div>
+<div id="pv">
+  <div class="bar"><span>slide <span class="big" id="pvNum"></span></span><span>elapsed <span class="big" id="pvTime">0:00</span></span>
+    <span class="muted">target 8–10 min · clock <span id="pvClock"></span> · T resets the timer</span></div>
+  <div><div class="muted">now</div><iframe id="pvCur" title="current slide"></iframe></div>
+  <div><div class="muted">next</div><iframe id="pvNext" title="next slide"></iframe></div>
+  <div class="nt" id="pvNotes"></div>
+</div>
+
+<script>
+{
+const FOOTNAME = 'M. Choblet · PhD committee, December 2026';
+const ROADMAP = ['Wave processes', 'Code', 'Upwelling'];
+const q = new URLSearchParams(location.search);
+const MODE = q.has('presenter') ? 'presenter' : q.has('preview') ? 'preview' : 'main';
+const slides = [...document.querySelectorAll('#deck > .slide')];
+const N = slides.length;
+const nsteps = s => +(s.dataset.steps || 1);
+let cur = 0, step = 1;
+
+// ------------------------------------------------------------ footline (left name, roadmap, x/y)
+slides.forEach((s, i) => {
+  if (s.hasAttribute('data-plain')) return;
+  const rm = +(s.dataset.rm || 0);
+  const f = document.createElement('div'); f.className = 'foot';
+  f.innerHTML = `<span class="name">${FOOTNAME}</span><span class="rm">${rm ? ROADMAP.map((t, k) =>
+    `<span class="${k + 1 === rm ? 'on' : ''}"><span class="qn">${k + 1}</span>${t}</span>`).join('') : ''}</span>
+    <span class="num">${i + 1}/${N}</span>`;
+  s.appendChild(f);
+});
+
+// ------------------------------------------------------------ placeholders (as \figph in preamble.tex)
+function placeholder(id, wcm, hcm, what){
+  const d = document.createElement('div'); d.className = 'ph';
+  d.style.width = wcm * 10 + 'rem'; d.style.height = hcm * 10 + 'rem';
+  d.innerHTML = `<span class="id">${id}</span><span class="sz">${(+wcm).toFixed(1)} × ${(+hcm).toFixed(1)} cm</span><span class="what">${what}</span>`;
+  return d;
+}
+// figures: figures/web/<id>.svg (PDF size in pt) at their planned size; missing -> placeholder;
+// size off the plan by > 1 mm -> red frame, as the \fig check of the PDF deck
+document.querySelectorAll('.figslot').forEach(slot => {
+  const {id, w, h, what} = slot.dataset;
+  const img = new Image();
+  img.className = 'fig'; img.alt = what;
+  img.style.width = w * 10 + 'rem'; img.style.height = h * 10 + 'rem';
+  img.onerror = () => { slot.replaceChildren(placeholder(id, w, h, what)); };
+  img.onload = () => {
+    const pt = 72 / 2.54, tol = 0.1 * pt;   // natural size of a pdftocairo SVG is in pt
+    if (img.naturalWidth && (Math.abs(img.naturalWidth - w * pt) > tol || Math.abs(img.naturalHeight - h * pt) > tol)) {
+      img.classList.add('badsize');
+      const wrap = document.createElement('div'); wrap.style.position = 'relative'; wrap.style.width = 'fit-content'; wrap.style.margin = '0 auto';
+      img.replaceWith(wrap); wrap.append(img);
+      const lab = document.createElement('span'); lab.className = 'badsize-label';
+      lab.textContent = `${id}: planned ${w} × ${h} cm`; wrap.append(lab);
+    }
+  };
+  slot.append(img);
+  img.src = `figures/web/${id}.svg`;
+});
+// animation slots: placeholder below, iframe on top while the slide is shown
+document.querySelectorAll('.anim').forEach(a => {
+  a.append(placeholder(a.dataset.id, 7.4, 5.4, a.dataset.src && MODE !== 'main'
+    ? `animation: ${a.dataset.src.replace('animations/', '')}` : a.dataset.what));
+});
+
+// ------------------------------------------------------------ slide 8 scheme: the wavy surface
+{
+  const pts = [];
+  for (let k = 0; k <= 80; k++) { const x = 6.9 * k / 80; pts.push([x, -0.08 * Math.sin(2 * Math.PI * x / 0.8)]); }
+  const line = 'M' + pts.map(p => p[0].toFixed(4) + ',' + p[1].toFixed(4)).join(' L');
+  document.getElementById('surf').setAttribute('d', line);
+  document.getElementById('water').setAttribute('d', line + ' L7,0 L7,3.2 L0,3.2Z');
+}
+
+// ------------------------------------------------------------ animations: protocol (animations/README.md)
+const post = (frame, msg) => { try { frame.contentWindow.postMessage(msg, '*'); } catch (e) {} };
+function animFrames(s){ return [...s.querySelectorAll('.anim iframe')]; }
+function enterAnims(s){
+  if (MODE !== 'main') return;
+  s.querySelectorAll('.anim').forEach(a => {
+    if (!a.dataset.src || a.querySelector('iframe')) return;
+    const f = document.createElement('iframe');
+    f.title = a.dataset.id; f.setAttribute('allow', 'fullscreen');
+    f.addEventListener('load', () => post(f, {deck: 'step', step, steps: nsteps(s)}));
+    f.src = a.dataset.src;           // fresh start every time the slide is shown
+    a.append(f);
+  });
+  animFrames(s).forEach(f => post(f, {deck: 'step', step, steps: nsteps(s)}));
+}
+function leaveAnims(s){ s.querySelectorAll('.anim iframe').forEach(f => f.remove()); }
+
+// ------------------------------------------------------------ navigation
+function inRange(st, spec){
+  const m = /^(\d+)(-(\d*))?$/.exec(spec); if (!m) return true;
+  const a = +m[1], b = m[2] ? (m[3] ? +m[3] : Infinity) : a;
+  return st >= a && st <= b;
+}
+let other = null;                    // the presenter window (main) or the main window (presenter)
+function show(i, st, quiet){
+  i = Math.max(0, Math.min(N - 1, i));
+  st = Math.max(1, Math.min(nsteps(slides[i]), st || 1));
+  if (i !== cur) leaveAnims(slides[cur]);
+  cur = i; step = st;
+  slides.forEach((s, k) => s.classList.toggle('active', k === i));
+  slides[i].querySelectorAll('[data-only]').forEach(el => { el.hidden = !inRange(st, el.dataset.only); });
+  enterAnims(slides[i]);
+  if (MODE !== 'preview') history.replaceState(null, '', location.pathname + location.search + '#' + (i + 1) + (nsteps(slides[i]) > 1 ? '.' + st : ''));
+  if (MODE === 'presenter') updatePresenter();
+  if (!quiet && other && !other.closed) other.postMessage({deck: 'state', i, step: st}, '*');
+}
+function next(){ step < nsteps(slides[cur]) ? show(cur, step + 1) : show(cur + 1, 1); }
+function prev(){ step > 1 ? show(cur, step - 1) : (cur > 0 && show(cur - 1, nsteps(slides[cur - 1]))); }
+function fromHash(){
+  const m = /^#(\d+)(?:\.(\d+))?/.exec(location.hash);
+  return m ? [+m[1] - 1, +(m[2] || 1)] : [0, 1];
+}
+
+let typed = '';
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (MODE === 'preview') return;
+  const k = e.key;
+  if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(k)) { next(); typed = ''; }
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) { prev(); typed = ''; }
+  else if (k === 'Home') show(0, 1);
+  else if (k === 'End') show(N - 1, nsteps(slides[N - 1]));
+  else if (/^\d$/.test(k)) { typed += k; return; }
+  else if (k === 'Enter') { if (typed) show(+typed - 1, 1); else next(); typed = ''; }
+  else if (k === 'f' || k === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+  else if (k === 'b' || k === 'B' || k === '.') document.body.classList.toggle('blackout');
+  else if ((k === 'n' || k === 'N') && MODE === 'main') openPresenter();
+  else if ((k === 't' || k === 'T') && MODE === 'presenter') t0 = Date.now();
+  else if (MODE === 'main') { animFrames(slides[cur]).forEach(f => post(f, {deck: 'key', key: k})); typed = ''; return; }
+  else if (MODE === 'presenter' && other && !other.closed) { other.postMessage({deck: 'key', key: k}, '*'); }
+  else return;
+  e.preventDefault();
+});
+// a click into an animation gives it the keyboard; take it back so the clicker keeps working
+addEventListener('blur', () => setTimeout(() => {
+  const a = document.activeElement;
+  if (a && a.tagName === 'IFRAME' && MODE === 'main') { a.blur(); window.focus(); }
+}, 0));
+
+addEventListener('message', e => {
+  const d = e.data; if (!d || typeof d !== 'object' || !('deck' in d)) return;
+  if (d.deck === 'state') show(d.i, d.step, true);
+  else if (d.deck === 'hello' && MODE === 'main') { other = e.source; other.postMessage({deck: 'state', i: cur, step}, '*'); }
+  else if (d.deck === 'key' && MODE === 'main') animFrames(slides[cur]).forEach(f => post(f, {deck: 'key', key: d.key}));
+});
+
+// ------------------------------------------------------------ presenter window
+function openPresenter(){
+  const url = location.pathname + '?presenter#' + (cur + 1) + '.' + step;
+  other = window.open(url, 'talk-presenter', 'width=1280,height=860');
+}
+let t0 = null;
+const base = location.pathname + '?preview';
+function updatePresenter(){
+  const s = slides[cur];
+  const title = s.querySelector('.ft') ? s.querySelector('.ft').textContent : 'Title';
+  document.getElementById('pvNum').textContent = `${cur + 1}/${N}` + (nsteps(s) > 1 ? ` · step ${step}/${nsteps(s)}` : '');
+  document.title = `Presenter: ${cur + 1}/${N} ${title}`;
+  const notes = s.querySelector('.notes');
+  document.getElementById('pvNotes').innerHTML = notes ? notes.innerHTML : '';
+  const [ni, ns] = step < nsteps(s) ? [cur, step + 1] : [cur + 1, 1];
+  const pc = document.getElementById('pvCur'), pn = document.getElementById('pvNext');
+  pc.src = base + '#' + (cur + 1) + '.' + step;
+  if (ni < N) { pn.src = base + '#' + (ni + 1) + '.' + ns; pn.style.visibility = 'visible'; }
+  else pn.style.visibility = 'hidden';
+  if (t0 === null && (cur > 0 || step > 1)) t0 = Date.now();
+}
+if (MODE === 'presenter') {
+  document.body.classList.add('presenter');
+  other = window.opener;
+  setInterval(() => {
+    const s = t0 === null ? 0 : Math.floor((Date.now() - t0) / 1000);
+    document.getElementById('pvTime').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    document.getElementById('pvClock').textContent = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  }, 500);
+  if (other) other.postMessage({deck: 'hello'}, '*');
+}
+if (MODE === 'preview') addEventListener('hashchange', () => show(...fromHash(), true));
+
+show(...fromHash(), true);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Langmuir cells animation</title>
+<meta name="claude:search" content="A slide animation of Langmuir circulation in the upper ocean, seen across the wind: counter-rotating cells spin up, water tracers circulate, floating foam gathers into lines above the downwelling zones, and the base of the mixed layer slowly deepens. A small side-view inset shows the wind, the waves and the Stokes drift that drive the cells.">
+<style>
+/*
+VOICE   quiet slide figure that runs on its own
+IDEA    the textbook Langmuir-cell cross-section, live: tracers circulate, foam gathers, the mixed layer deepens
+PICTURE green tracer dots in counter-rotating cells, white foam lines, stratified water below; side-view inset with Stokes drift
+COLOUR  white slide ground, turbulence green #1baf7a, Stokes orange #eb6834 (inset), cold water #1f4e9c below the mixed layer
+TYPE    the deck's Latin Modern Sans (../fonts)
+LAYOUT  740:540 like the slot on slide 6; section across the wind fills the slot, inset top right
+*/
+@font-face{font-family:LMSans;src:url(../fonts/lmsans10-regular.otf)}
+@font-face{font-family:LMSans;font-style:italic;src:url(../fonts/lmsans10-oblique.otf)}
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#fff;display:grid;place-items:center;overflow:hidden;font-family:LMSans,"Latin Modern Sans",sans-serif}
+.stage{position:relative;width:min(100vw,calc(100vh*740/540));aspect-ratio:740/540}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="cv" aria-label="Langmuir cells seen across the wind: counter-rotating cells in the mixed layer, water circulating in them, floating foam gathering in lines above the downwelling zones, and the base of the mixed layer deepening. Inset: side view with wind, waves and Stokes drift."></canvas>
+</div>
+<script>
+{
+// =============================================================================================
+// Langmuir circulation (Craik & Leibovich 1976; Leibovich 1983; McWilliams et al. 1997):
+// the Stokes drift of the waves tilts the vertical vorticity of the wind-driven shear into
+// the horizontal, which makes counter-rotating rolls with axes along the wind. Seen across the
+// wind (this section): surface water converges into lines (foam, "windrows") above downwelling
+// jets; the cells reach the base of the mixed layer and deepen it by entrainment (Li et al. 2017).
+// Kinematic cell model (illustration, not a solution of the CL equations):
+//   streamfunction psi = A sin(pi x/L) sin(pi d/D), d = depth, D = mixed-layer depth
+//   u = U sin(pi x/L) cos(pi d/D),  w_down = -U (D/L) cos(pi x/L) sin(pi d/D)   (divergence free)
+// Convergence and downwelling at x = L, 3L, ...; cell width L ~ D (windrow spacing ~ 2D, within
+// the observed 2-3 D). Real cells have narrower, stronger downwelling jets than this sine model.
+// The cycle: cells spin up from rest, foam gathers, the mixed layer deepens (D0 -> D1), restart.
+// =============================================================================================
+const W = 740, H = 540, YS = 150;
+const L = W/5, D0 = 165, D1 = 225, U = 60;
+const CYC = 36, T_SPIN = [1, 7], T_DEEP = [9, 29], T_FADE = [31, 32.2];
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let tc = 0, paused = false, A = 0, D = D0;
+let dots = [], foam = [];
+function reset(){
+  dots = Array.from({length:340}, () => ({x:Math.random()*W, d:3 + Math.random()*(D0 - 6)}));
+  foam = Array.from({length:70}, () => ({x:Math.random()*W, ox:(Math.random() + Math.random() - 1)*14, h:Math.random()*5, r:1.8 + Math.random()*1.8}));   // ox: a foam line has a width
+}
+const ease = (t, a, b) => { const s = Math.min(1, Math.max(0, (t - a)/(b - a))); return s*s*(3 - 2*s); };
+function vel(x, d){
+  const sx = Math.PI*x/L, sd = Math.PI*d/D;
+  return [A*U*Math.sin(sx)*Math.cos(sd), -A*U*(D/L)*Math.cos(sx)*Math.sin(sd)];
+}
+function advance(dt){
+  tc += dt;
+  if (tc > CYC){ tc -= CYC; reset(); }
+  A = ease(tc, T_SPIN[0], T_SPIN[1]);
+  D = tc < T_FADE[1] ? D0 + (D1 - D0)*ease(tc, T_DEEP[0], T_DEEP[1]) : D1 - (D1 - D0)*ease(tc, T_FADE[1], CYC - 0.3);
+  const kick = 10*Math.sqrt(dt);          // small turbulent random walk
+  for (const p of dots){
+    const [u1, w1] = vel(p.x, p.d), [u2, w2] = vel(p.x + dt*u1/2, p.d + dt*w1/2);
+    p.x += dt*u2 + kick*(Math.random() - .5); p.d += dt*w2 + kick*(Math.random() - .5);
+    p.x = (p.x + W) % W; p.d = Math.min(D - 2, Math.max(2, p.d));
+  }
+  for (const f of foam){               // floating: moves with the surface velocity only
+    f.x += dt*vel(f.x, 0)[0] + 3*Math.sqrt(dt)*(Math.random() - .5);
+    f.x = (f.x + W) % W;
+  }
+}
+
+// ---------------------------------------------------------------- drawing
+const cv = document.getElementById('cv'), cx = cv.getContext('2d');
+const GREEN = '#1baf7a', NAVY = '#101d56', MUTE = '#8c8c8c', ORANGE = '#eb6834', COLD = '#1f4e9c';
+const F = (s, st = '') => `${st} ${s}px LMSans, "Latin Modern Sans", sans-serif`;
+let S = 1, dpr = 1;
+
+function alphaDyn(){ return tc < T_FADE[0] ? Math.min(1, tc/0.8) : Math.max(0, 1 - (tc - T_FADE[0])/(T_FADE[1] - T_FADE[0])); }
+
+function draw(){
+  cx.setTransform(dpr*S, 0, 0, dpr*S, 0, 0);
+  cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H);
+  const yb = YS + D, ad = alphaDyn();
+
+  // mixed layer and the stratified water below it
+  cx.fillStyle = '#e9f1fb'; cx.fillRect(0, YS, W, D);
+  const g = cx.createLinearGradient(0, yb, 0, H);
+  g.addColorStop(0, '#c9d9f0'); g.addColorStop(1, '#9fb6dc');
+  cx.fillStyle = g; cx.fillRect(0, yb, W, H - yb);
+  cx.save(); cx.setLineDash([7, 5]); cx.strokeStyle = COLD; cx.lineWidth = 1.8;
+  cx.beginPath(); cx.moveTo(0, yb); cx.lineTo(W, yb); cx.stroke(); cx.restore();
+  cx.fillStyle = COLD; cx.font = F(20); cx.textAlign = 'right';
+  cx.fillText('base of the mixed layer', W - 14, yb + 26); cx.textAlign = 'left';
+  // downward arrow below the base while the mixed layer deepens (entrainment)
+  const da = ease(tc, 8, 10)*(1 - ease(tc, 28.5, 30.5));
+  if (da > 0){
+    const xa = 2*L, y1 = yb + 10, y2 = yb + 62;
+    cx.save(); cx.globalAlpha = da; cx.strokeStyle = COLD; cx.fillStyle = COLD; cx.lineWidth = 4;
+    cx.beginPath(); cx.moveTo(xa, y1); cx.lineTo(xa, y2 - 12); cx.stroke();
+    cx.beginPath(); cx.moveTo(xa, y2); cx.lineTo(xa - 10, y2 - 16); cx.lineTo(xa + 10, y2 - 16); cx.closePath(); cx.fill();
+    cx.font = F(20); cx.textBaseline = 'middle'; cx.fillText('deepens', xa + 16, (y1 + y2)/2 + 2);
+    cx.restore(); cx.textBaseline = 'alphabetic';
+  }
+
+  // cell outlines (streamlines psi = 0.45 A), with the sense of rotation
+  cx.save(); cx.globalAlpha = 0.5*A*ad; cx.strokeStyle = GREEN; cx.fillStyle = GREEN; cx.lineWidth = 2;
+  for (let i = 0; i < 5; i++){
+    const xc = (i + .5)*L, yc = YS + D/2, rx = L*0.36, ry = D*0.36, cw = i % 2 === 0;   // even cells turn clockwise
+    cx.beginPath(); cx.ellipse(xc, yc, rx, ry, 0, 0, 2*Math.PI); cx.stroke();
+    const s = cw ? 1 : -1, xt = xc, yt = yc - ry;                   // arrow head at the top of the loop
+    cx.beginPath(); cx.moveTo(xt + 7*s, yt); cx.lineTo(xt - 5*s, yt - 5.5); cx.lineTo(xt - 5*s, yt + 5.5); cx.closePath(); cx.fill();
+  }
+  cx.restore();
+
+  // tracers
+  cx.save(); cx.globalAlpha = 0.75*ad; cx.fillStyle = GREEN;
+  for (const p of dots){ cx.beginPath(); cx.arc(p.x, YS + p.d, 2.1, 0, 2*Math.PI); cx.fill(); }
+  cx.restore();
+
+  // surface (waves travel into the page, so the section shows a nearly flat line)
+  cx.strokeStyle = NAVY; cx.lineWidth = 2.6; cx.beginPath(); cx.moveTo(0, YS); cx.lineTo(W, YS); cx.stroke();
+
+  // foam
+  cx.save(); cx.globalAlpha = ad; cx.fillStyle = '#fff'; cx.strokeStyle = '#8f99ae'; cx.lineWidth = .9;
+  for (const f of foam){ const sp = ease(tc, 4, 13); cx.beginPath(); cx.arc(f.x + f.ox*sp, YS - 2 - f.h*sp, f.r, 0, 2*Math.PI); cx.fill(); cx.stroke(); }
+  cx.restore();
+
+  // wind into the page
+  const wx = 34, wy = 52;
+  cx.strokeStyle = NAVY; cx.lineWidth = 2;
+  cx.beginPath(); cx.arc(wx, wy, 14, 0, 2*Math.PI); cx.stroke();
+  cx.beginPath(); cx.moveTo(wx - 8, wy - 8); cx.lineTo(wx + 8, wy + 8); cx.moveTo(wx + 8, wy - 8); cx.lineTo(wx - 8, wy + 8); cx.stroke();
+  cx.fillStyle = NAVY; cx.font = F(23); cx.textBaseline = 'middle';
+  cx.fillText('wind and waves into the page', wx + 26, wy);
+  cx.textBaseline = 'alphabetic';
+  // foam line label, once the foam has gathered
+  const fl = ease(tc, 10, 12)*ad;
+  if (fl > 0){
+    cx.save(); cx.globalAlpha = fl; cx.fillStyle = MUTE; cx.font = F(19); cx.textAlign = 'center';
+    cx.fillText('foam line', L, YS - 26); cx.fillText('foam line', 3*L, YS - 26);
+    cx.strokeStyle = MUTE; cx.lineWidth = 1;
+    cx.beginPath(); cx.moveTo(L, YS - 20); cx.lineTo(L, YS - 11); cx.moveTo(3*L, YS - 20); cx.lineTo(3*L, YS - 11); cx.stroke();
+    cx.restore();
+  }
+  drawInset();
+}
+
+function drawInset(){
+  // side view along the wind: what drives the cells
+  const x0 = 486, y0 = 8, w = 244, h = 118, ys = y0 + 56;
+  cx.save();
+  cx.fillStyle = 'rgba(255,255,255,.97)'; cx.strokeStyle = '#d6dae2'; cx.lineWidth = 1.2;
+  cx.beginPath(); cx.roundRect(x0, y0, w, h, 8); cx.fill(); cx.stroke();
+  cx.beginPath(); cx.roundRect(x0, y0, w, h, 8); cx.clip();
+  cx.fillStyle = MUTE; cx.font = F(15); cx.fillText('side view', x0 + 10, y0 + 20);
+  cx.strokeStyle = NAVY; cx.fillStyle = NAVY; cx.lineWidth = 1.8;
+  cx.beginPath(); cx.moveTo(x0 + 92, y0 + 20); cx.lineTo(x0 + 150, y0 + 20); cx.stroke();
+  cx.beginPath(); cx.moveTo(x0 + 156, y0 + 20); cx.lineTo(x0 + 146, y0 + 15); cx.lineTo(x0 + 146, y0 + 25); cx.closePath(); cx.fill();
+  cx.font = F(15); cx.fillText('wind', x0 + 160, y0 + 25);
+  const tt = reduce ? 0 : performance.now()/1000;
+  const sy = x => ys - 6*Math.cos(2*Math.PI*(x - 28*tt)/70);
+  cx.beginPath(); cx.moveTo(x0, sy(x0)); for (let x = x0; x <= x0 + w; x += 2) cx.lineTo(x, sy(x));
+  cx.lineTo(x0 + w, y0 + h); cx.lineTo(x0, y0 + h); cx.closePath(); cx.fillStyle = '#e9f1fb'; cx.fill();
+  cx.beginPath(); cx.moveTo(x0, sy(x0)); for (let x = x0; x <= x0 + w; x += 2) cx.lineTo(x, sy(x));
+  cx.strokeStyle = NAVY; cx.lineWidth = 1.6; cx.stroke();
+  // Stokes drift profile, e^{2kz}
+  cx.strokeStyle = ORANGE; cx.fillStyle = ORANGE; cx.lineWidth = 2;
+  const xa = x0 + 20;
+  [[10, 92], [22, 50], [36, 24], [50, 11]].forEach(([dz, len]) => {
+    const y = ys + dz;
+    cx.beginPath(); cx.moveTo(xa, y); cx.lineTo(xa + len - 5, y); cx.stroke();
+    cx.beginPath(); cx.moveTo(xa + len, y); cx.lineTo(xa + len - 7, y - 3.5); cx.lineTo(xa + len - 7, y + 3.5); cx.closePath(); cx.fill();
+  });
+  cx.font = F(17); cx.fillText('Stokes drift', x0 + 124, ys + 32);
+  cx.restore();
+}
+
+function resize(){
+  dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr);
+  S = r.width/W; draw();
+}
+
+// ---------------------------------------------------------------- control: runs on its own
+// A click or P pauses, R restarts the cycle.
+function handleKey(k){
+  if (k === 'p' || k === 'P') paused = !paused;
+  else if (k === 'r' || k === 'R'){ tc = 0; reset(); A = 0; D = D0; draw(); }
+}
+cv.addEventListener('click', () => { paused = !paused; });
+addEventListener('keydown', e => handleKey(e.key));
+addEventListener('message', e => { const d = e.data; if (d && d.deck === 'key') handleKey(d.key); });
+
+let last = null;
+function frame(ts){
+  if (last === null) last = ts;
+  const dt = Math.min(0.05, (ts - last)/1000); last = ts;
+  if (!paused && !reduce){ advance(dt); draw(); }
+  requestAnimationFrame(frame);
+}
+reset();
+// #t12: jump 12 s into the cycle, paused (for checking frames). Reduced motion: still picture at 16 s.
+const jump = /^#t(\d+)$/.exec(location.hash);
+const pre = jump ? +jump[1] : (reduce ? 16 : 0);
+for (let i = 0, n = Math.round(pre/0.02); i < n; i++) advance(0.02);
+if (jump) paused = true;
+const ro = new ResizeObserver(resize); ro.observe(cv);
+resize();
+if (document.fonts) document.fonts.ready.then(draw);
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# Whitelist: only the public page is tracked (pushed to github.com/mchoblet/wave-forcing-talk).
+# talk.html (with speaker notes), talk.tex, PLAN.md, python/ etc. stay local.
+/*
+!/.gitignore
+!/README.md
+!/index.html
+!/make_public.py
+!/fonts/
+!/animations/
+/animations/*
+!/animations/surface_stress.html
+!/animations/stokes_drift.html
+!/animations/langmuir.html
+!/animations/walkthrough.md
+!/figures/
+/figures/*
+!/figures/jacox2018_fig1.jpg
+!/figures/web/
+!/figures/logos/
+/figures/logos/*
+!/figures/logos/uliege.png
